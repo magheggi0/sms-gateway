@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import app as gateway  # noqa: E402
 import storage  # noqa: E402
+import auth  # noqa: E402
 
 storage.init_db()
 SMS = "/org/freedesktop/ModemManager1/SMS/"
@@ -94,6 +95,17 @@ class ModemMemoryTest(unittest.TestCase):
         run, _ = self.fake_modem(sms)
         with mock.patch.object(gateway, "get_modem_index", return_value="0"), mock.patch.object(gateway, "run", side_effect=run):
             res = client.post("/api/modem/purge", json={})
+        self.assertEqual(res.get_json(), {"success": True, "deleted": 1, "left": 0})
+
+    def test_pulizia_con_chiave_read(self):
+        client = gateway.app.test_client()
+        key_send = auth.create_key("solo-invio", scopes="send")
+        key_read = auth.create_key("gestionale", scopes="send,read")
+        self.assertEqual(client.post("/api/modem/purge", json={}, headers={"Authorization": f"Bearer {key_send}"}).status_code, 403)
+        sms = {"5": "  | pdu type: submit\n  | state: sent"}
+        run, _ = self.fake_modem(sms)
+        with mock.patch.object(gateway, "get_modem_index", return_value="0"), mock.patch.object(gateway, "run", side_effect=run):
+            res = client.post("/api/modem/purge", json={}, headers={"Authorization": f"Bearer {key_read}"})
         self.assertEqual(res.get_json(), {"success": True, "deleted": 1, "left": 0})
 
 

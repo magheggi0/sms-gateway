@@ -328,9 +328,11 @@ def api_send_sms():
 
 
 @app.route("/api/modem/purge", methods=["POST"])
-@auth.require_admin
+@auth.require_auth("read")
 def api_modem_purge():
-    """Dashboard: svuota la memoria del modem (ricevuti salvati prima nello storico)."""
+    """Svuota la memoria del modem (ricevuti salvati prima nello storico): dalla dashboard
+    o con una chiave con il permesso «read» (es. il gestionale, quando un invio risponde
+    «MemoryFull»). Sicuro: gli SMS ricevuti si cancellano solo dopo averli salvati."""
     modem = get_modem_index()
     if modem is None:
         return jsonify({"success": False, "error": "nessun modem trovato"}), 503

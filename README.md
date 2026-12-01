@@ -143,3 +143,10 @@ python3 -m unittest discover -s tests
 - **Conferma**: l'applicazione salva le risposte nel suo database e chiama `POST /api/history/received/ack` con gli id:
   il gateway le cancella (può confermare solo le sue). Quelle mai confermate si cancellano dopo `RECEIVED_MAX_DAYS`.
 - Chi legge le risposte ha bisogno di una chiave con il permesso `read` (oltre a `send`).
+
+## Memoria del modem
+
+Il gateway salva gli SMS ricevuti e li cancella dal modem ogni 20 secondi; se un invio trova la memoria piena
+(«MemoryFull») la svuota e riprova. `POST /api/modem/purge` la svuota a richiesta: dalla dashboard o con una chiave
+con il permesso `read` (es. il gestionale, quando un invio risponde «MemoryFull»). Gli SMS ricevuti si cancellano solo
+dopo averli salvati nello storico.
