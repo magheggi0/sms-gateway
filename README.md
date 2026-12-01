@@ -45,6 +45,10 @@ docker run -d --name sms-gateway --restart unless-stopped \
 | `LAST_SENDER_DAYS`      | `60`        | Per quanti giorni si ricorda quale chiave ha scritto a un numero (per consegnarle le risposte) |
 | `INBOX_DEFAULT_KEYS`    | (vuoto)     | Nomi delle chiavi (separati da virgola) che ricevono anche le risposte dei numeri a cui non ha scritto nessuno (es. `gestionale`) |
 | `HISTORY_MAX`           | `20000`     | Righe massime di storico inviati e ricevuti (poi si cancellano le più vecchie; 0 = nessun limite) |
+| `MM_WATCHDOG`           | `1`         | Controllo continuo del modem: se si riavvia, viene ricollegato o ModemManager si ferma, riconfigura le porte e riavvia ModemManager da solo (`0` = spento) |
+| `MM_WATCH_INTERVAL`     | `15`        | Secondi tra un controllo e l'altro                               |
+| `MM_DEBUG`              | `0`         | `1` = ModemManager in modalità debug: permette `mmcli -m any --command='AT…'` (log molto lungo, solo per diagnosi) |
+| `MM_RESERVED_IFACES`    | (vuoto)     | Solo Quectel: interfacce USB lasciate a un altro programma (es. `02` al centralino per la voce; la `03` diventa la porta AT principale) |
 
 Per non scrivere la password in chiaro:
 
@@ -150,3 +154,9 @@ Il gateway salva gli SMS ricevuti e li cancella dal modem ogni 20 secondi; se un
 («MemoryFull») la svuota e riprova. `POST /api/modem/purge` la svuota a richiesta: dalla dashboard o con una chiave
 con il permesso `read` (es. il gestionale, quando un invio risponde «MemoryFull»). Gli SMS ricevuti si cancellano solo
 dopo averli salvati nello storico.
+
+## Voce (trunk VoIP)
+
+La cartella [`voip/`](voip/README.md) contiene un container separato che usa lo stesso modem Quectel come
+linea del centralino (Asterisk + `chan_quectel`, trunk SIP verso il Yeastar). Gli SMS restano a questo
+gateway: nel suo compose va `MM_RESERVED_IFACES=02`.
