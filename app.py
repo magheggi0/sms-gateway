@@ -103,17 +103,22 @@ def list_modem_sms(modem):
     return [m.group(1) for m in re.finditer(r"(/org/freedesktop/ModemManager1/SMS/\d+)", listing)]
 
 
-def purge_modem_storage(modem, keep_id=None):
+def purge_modem_storage(modem, keep_id=None, budget=None):
     """Svuota la memoria del modem (ModemManager la riempie con gli SMS ricevuti e
     con quelli rimasti da invii interrotti: piena, nessun SMS parte piu',
     «MemoryFull»). Gli SMS ricevuti si salvano nel database prima di cancellarli;
-    keep_id: l'SMS in uscita da non toccare. Ritorna quanti ne ha cancellati."""
-    deleted = 0
+    keep_id: l'SMS in uscita da non toccare. budget: secondi massimi (durante un invio
+    non si puo' far aspettare il gestionale). Ritorna quanti ne ha cancellati."""
+    deleted, failed, first_error = 0, 0, ""
+    deadline = time.monotonic() + budget if budget else None
     for path in list_modem_sms(modem):
+        if deadline and time.monotonic() > deadline:
+            print(f"[sms] pulizia della memoria interrotta dopo {budget} secondi: {deleted} cancellati", flush=True)
+            break
         sms_id = path.rsplit("/", 1)[-1]
         if keep_id is not None and sms_id == str(keep_id):
             continue
-        fields = parse_sms_detail(run(["mmcli", "-s", sms_id], timeout=15).stdout)
+        fields = parse_sms_detail(run(["mmcli", "-s", sms_id], timeout=10).stdout)
         pdu_type = fields.get("pdu type", "").lower()
         state = fields.get("state", "").lower()
         if "deliver" in pdu_type or state in ("received", "receiving"):
@@ -121,9 +126,16 @@ def purge_modem_storage(modem, keep_id=None):
                 continue  # SMS in arrivo (in piu' parti): si salva al giro dopo
             if not save_received(path, fields.get("number", ""), fields.get("text", ""), fields.get("timestamp", "")):
                 continue  # non salvato nel database: resta sul modem
-        res = run(["mmcli", "-m", modem, f"--messaging-delete-sms={sms_id}"])
-        if "successfully" in ((res.stdout or "") + (res.stderr or "")).lower():
+        res = run(["mmcli", "-m", modem, f"--messaging-delete-sms={sms_id}"], timeout=10)
+        out = (res.stdout or "") + (res.stderr or "")
+        if "successfully" in out.lower():
             deleted += 1
+        else:
+            failed += 1
+            first_error = first_error or out.strip()[:300]
+    if failed:
+        # Il motivo serve a capire perche' il modem non libera la memoria (si stampa una volta per giro)
+        print(f"[sms] {failed} SMS non cancellati dal modem: {first_error or 'nessuna risposta'}", flush=True)
     return deleted
 
 
@@ -228,6 +240,7 @@ def send_sms(number, text):
 
     max_attempts = 4
     last_detail = ""
+    purged = False
     try:
         for attempt in range(1, max_attempts + 1):
             send = run(["mmcli", "-s", sms_id, "--send"], timeout=25)
@@ -236,7 +249,13 @@ def send_sms(number, text):
                 return True, attempt, last_detail, None
             # Memoria del modem piena: si svuota (ricevuti salvati nel database) e si riprova subito
             if "memoryfull" in last_detail.lower().replace(" ", ""):
-                n = purge_modem_storage(modem, keep_id=sms_id)
+                # Una sola pulizia per invio (al massimo 40 secondi): il gestionale aspetta la risposta
+                n = 0 if purged else purge_modem_storage(modem, keep_id=sms_id, budget=40)
+                purged = True
+                if not n:
+                    # Niente da liberare: inutile riprovare, si risponde subito cosi' il gestionale passa all'altro gateway
+                    print("[sms] memoria del modem piena e non svuotabile: invio non riuscito", flush=True)
+                    return False, attempt, last_detail, "MemoryFull: memoria del modem piena, nessun SMS cancellabile"
                 print(f"[sms] memoria del modem piena: {n} SMS cancellati, riprovo", flush=True)
                 continue
             time.sleep(3)

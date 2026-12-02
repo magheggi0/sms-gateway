@@ -76,6 +76,30 @@ class ModemMemoryTest(unittest.TestCase):
         self.assertEqual(attempts, 2)
         self.assertEqual(sms, {})  # vecchi cancellati, e quello inviato cancellato dopo l'invio
 
+    def test_memoria_piena_non_svuotabile_risponde_subito(self):
+        """Il modem non cancella: niente quattro tentativi, errore subito (il gestionale passa all'altro gateway)"""
+        sms = {str(i): "  | pdu type: submit\n  | state: sent" for i in range(1, 6)}
+        base, calls = self.fake_modem(sms, ["error: couldn't send the SMS: 'GDBus.Error:org.freedesktop.libmbim.Error.Status.MemoryFull: Couldn't send SMS part: MemoryFull'"] * 4)
+
+        def run(cmd, timeout=20):
+            if cmd[-1].startswith("--messaging-delete-sms="):
+                return mock.Mock(stdout="", stderr="error: couldn't delete SMS: 'Core.Failed'")
+            return base(cmd, timeout)
+        with mock.patch.object(gateway, "get_modem_index", return_value="0"), mock.patch.object(gateway, "run", side_effect=run), \
+                mock.patch.object(gateway.time, "sleep"):
+            ok, attempts, _, err = gateway.send_sms("+393331234567", "x")
+        self.assertFalse(ok)
+        self.assertEqual(attempts, 1)
+        self.assertIn("MemoryFull", err)
+
+    def test_pulizia_con_tempo_massimo(self):
+        sms = {str(i): "  | pdu type: submit\n  | state: sent" for i in range(1, 50)}
+        run, _ = self.fake_modem(sms)
+        t = iter(range(0, 1000, 10))
+        with mock.patch.object(gateway, "run", side_effect=run), mock.patch.object(gateway.time, "monotonic", side_effect=lambda: next(t)):
+            n = gateway.purge_modem_storage("0", budget=40)
+        self.assertLess(n, 10)
+
     def test_storico_a_giro(self):
         with mock.patch.object(storage, "HISTORY_MAX", 3):
             for i in range(5):
