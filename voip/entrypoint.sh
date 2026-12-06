@@ -16,6 +16,11 @@ AUDIO_IFACE=${AUDIO_IFACE:-01}          # interfaccia USB della voce in modalita
 ALSADEV=${ALSADEV:-}                    # scheda audio del modem (vuoto = trovata da sola)
 WATCH_INTERVAL=${WATCH_INTERVAL:-15}
 JB_SIZE=${JB_SIZE:-200}                 # buffer di compensazione verso il modem in ms (0 = spento)
+# Chiamate d'allarme dal gestionale (AMI, solo Originate): attive solo con AMI_SECRET e AMI_PERMIT
+AMI_PORT=${AMI_PORT:-5038}
+AMI_USER=${AMI_USER:-allarme}
+AMI_SECRET=${AMI_SECRET:-}
+AMI_PERMIT=${AMI_PERMIT:-}              # IP del gestionale della sede: l'unico che puo' collegarsi
 
 if ! [[ "$YEASTAR_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
     log "ERRORE: YEASTAR_IP mancante o non valido (es. 192.168.1.5)"
@@ -27,6 +32,14 @@ for v in YEASTAR_PORT SIP_PORT RTP_START RTP_END; do
 done
 [[ "$JB_SIZE" =~ ^[0-9]{1,4}$ ]] || { log "ERRORE: JB_SIZE non valido (millisecondi)"; exit 1; }
 [[ "$GSM_DID" =~ ^[+0-9A-Za-z_-]{1,32}$ ]] || { log "ERRORE: GSM_DID non valido"; exit 1; }
+AMI_ON=0
+if [ -n "$AMI_SECRET" ]; then
+    [[ "$AMI_PERMIT" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { log "ERRORE: con AMI_SECRET serve AMI_PERMIT (IP del gestionale della sede)"; exit 1; }
+    [[ "$AMI_PORT" =~ ^[0-9]{2,5}$ ]] || { log "ERRORE: AMI_PORT non valido"; exit 1; }
+    [[ "$AMI_USER" =~ ^[A-Za-z0-9_-]{1,32}$ ]] || { log "ERRORE: AMI_USER non valido"; exit 1; }
+    [[ "$AMI_SECRET" =~ ^[A-Za-z0-9._@%+=-]{12,128}$ ]] || { log "ERRORE: AMI_SECRET: almeno 12 caratteri, senza spazi"; exit 1; }
+    AMI_ON=1
+fi
 
 # --- porte e scheda audio del modem Quectel (vendor 2c7c) ---
 # find_port <interfaccia USB>: la ttyUSB del modem su quell'interfaccia
@@ -179,6 +192,21 @@ exten => entrata,1,NoOp(GSM in arrivo da \${CALLERID(num)})
 exten => sms,1,Hangup()
 exten => ussd,1,Hangup()
 
+;
+; chiamata d'allarme (dal gestionale con AMI Originate verso Quectel/gsm0/<numero>, contesto allarme):
+; alla risposta il messaggio registrato custom/allarme (se c'e', due volte), altrimenti toni d'allarme per 20 s
+[allarme]
+exten => s,1,Answer()
+ same => n,Wait(1)
+ same => n,GotoIf(\$[\${STAT(e,/var/lib/asterisk/sounds/custom/allarme.wav)}]?msg)
+ same => n,Playtones(1400/250,0/150)
+ same => n,Wait(20)
+ same => n,Hangup()
+ same => n(msg),Playback(custom/allarme)
+ same => n,Wait(1)
+ same => n,Playback(custom/allarme)
+ same => n,Hangup()
+
 ; chiamate dal centralino -> uscita dalla SIM
 [from-yeastar]
 exten => _X.,1,NoOp(GSM in uscita verso \${EXTEN})
@@ -188,6 +216,28 @@ exten => _+X.,1,NoOp(GSM in uscita verso \${EXTEN})
  same => n,Dial(Quectel/gsm0/\${EXTEN},180)
  same => n,Hangup()
 EOF
+
+# AMI: solo per le chiamate d'allarme del gestionale (utente con il solo permesso di Originate, solo dall'IP indicato)
+if [ "$AMI_ON" = 1 ]; then
+    umask 077
+    cat > /etc/asterisk/manager.conf << EOF
+[general]
+enabled = yes
+port = ${AMI_PORT}
+bindaddr = 0.0.0.0
+
+[${AMI_USER}]
+secret = ${AMI_SECRET}
+deny = 0.0.0.0/0.0.0.0
+permit = ${AMI_PERMIT}/255.255.255.255
+read = call
+write = originate
+EOF
+    umask 022
+    log "chiamate d'allarme: AMI sulla porta ${AMI_PORT}, solo da ${AMI_PERMIT}"
+else
+    printf '[general]\nenabled = no\n' > /etc/asterisk/manager.conf
+fi
 
 write_quectel() {
     cat > /etc/asterisk/quectel.conf << EOF

@@ -91,6 +91,29 @@ La prima costruzione compila Asterisk: richiede diversi minuti.
 **Instradamento in uscita**: le chiamate da far uscire dalla SIM verso questo trunk; il numero
 esce così com'è (nazionale `3331234567` o internazionale `+39…`).
 
+## Chiamate d'allarme dal gestionale (AMI)
+
+Il gestionale della sede può far partire una chiamata dalla SIM (allarme camere: presenza continua per almeno un minuto).
+Si attiva con due variabili; senza, l'AMI di Asterisk resta spenta.
+
+```yaml
+    environment:
+      AMI_SECRET: "…"            # almeno 12 caratteri: lo stesso in VOIP_AMI_SECRET del .env della sede
+      AMI_PERMIT: "192.168.1.X"  # IP del gestionale della sede: l'unico che può collegarsi
+```
+
+| Variabile    | Predefinito | Significato |
+|--------------|-------------|-------------|
+| `AMI_SECRET` | (vuoto)     | Segreto dell'utente AMI (vuoto = AMI spenta) |
+| `AMI_PERMIT` | —           | IP ammesso (obbligatorio con `AMI_SECRET`) |
+| `AMI_PORT`   | `5038`      | Porta dell'AMI |
+| `AMI_USER`   | `allarme`   | Utente AMI: può solo far partire chiamate (`write = originate`) |
+
+La chiamata esce da `Quectel/gsm0` e alla risposta va nel contesto `allarme`: il messaggio
+`/var/lib/asterisk/sounds/custom/allarme.wav` (8 kHz, mono, 16 bit, con un volume) due volte, oppure, senza file,
+toni d'allarme per 20 secondi. Il firewall del server deve lasciare la porta dell'AMI solo all'IP del gestionale.
+Prova: `docker exec voip-gsm asterisk -rx 'channel originate Quectel/gsm0/3XXXXXXXXX extension s@allarme'`.
+
 ## Controlli
 
 ```sh
