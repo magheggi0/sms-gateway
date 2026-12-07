@@ -258,6 +258,14 @@ def send_sms(number, text):
                     return False, attempt, last_detail, "MemoryFull: memoria del modem piena, nessun SMS cancellabile"
                 print(f"[sms] memoria del modem piena: {n} SMS cancellati, riprovo", flush=True)
                 continue
+            # SMS rifiutato dalla rete (QMI «WmsCauseCode», errore 54): credito, centro servizi SMS (SMSC), SIM senza SMS o
+            # numero non raggiungibile. Un solo nuovo tentativo (può essere un rifiuto momentaneo), poi si risponde subito:
+            # quattro tentativi facevano aspettare il gestionale prima di passare all'altro gateway
+            if "wmscausecode" in last_detail.lower().replace(" ", ""):
+                if attempt >= 2:
+                    print("[sms] SMS rifiutato dalla rete (WmsCauseCode): invio non riuscito", flush=True)
+                    return False, attempt, last_detail, ("WmsCauseCode: la rete ha rifiutato l'SMS (credito della SIM, centro servizi SMS, "
+                                                         "SIM senza SMS o numero non raggiungibile)")
             time.sleep(3)
     finally:
         # L'SMS inviato non serve più nel modem: lo storico è nel database

@@ -92,6 +92,26 @@ class ModemMemoryTest(unittest.TestCase):
         self.assertEqual(attempts, 1)
         self.assertIn("MemoryFull", err)
 
+    def test_rifiuto_della_rete_due_tentativi(self):
+        """WmsCauseCode (QMI 54): un nuovo tentativo, poi errore subito con il motivo (il gestionale passa all'altro gateway)"""
+        err = "error: couldn't send the SMS: 'GDBus.Error:org.freedesktop.libqmi.Error.Protocol.WmsCauseCode: Couldn't write SMS part: QMI protocol error (54): 'WmsCauseCode''"
+        run, _ = self.fake_modem({}, [err] * 4)
+        with mock.patch.object(gateway, "get_modem_index", return_value="0"), mock.patch.object(gateway, "run", side_effect=run), \
+                mock.patch.object(gateway.time, "sleep"):
+            ok, attempts, _, why = gateway.send_sms("+393331234567", "x")
+        self.assertFalse(ok)
+        self.assertEqual(attempts, 2)
+        self.assertIn("rifiutato", why)
+
+    def test_rifiuto_momentaneo_poi_inviato(self):
+        err = "error: couldn't send the SMS: 'GDBus.Error:org.freedesktop.libqmi.Error.Protocol.WmsCauseCode: Couldn't write SMS part: QMI protocol error (54): 'WmsCauseCode''"
+        run, _ = self.fake_modem({}, [err])
+        with mock.patch.object(gateway, "get_modem_index", return_value="0"), mock.patch.object(gateway, "run", side_effect=run), \
+                mock.patch.object(gateway.time, "sleep"):
+            ok, attempts, _, _ = gateway.send_sms("+393331234567", "x")
+        self.assertTrue(ok)
+        self.assertEqual(attempts, 2)
+
     def test_pulizia_con_tempo_massimo(self):
         sms = {str(i): "  | pdu type: submit\n  | state: sent" for i in range(1, 50)}
         run, _ = self.fake_modem(sms)
