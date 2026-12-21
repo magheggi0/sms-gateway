@@ -69,6 +69,13 @@ class TimeoutTest(unittest.TestCase):
         self.assertEqual(calls["send"], 2)
         self.assertIn("per due volte", err)
 
+    def test_mbim_failure_subito(self):
+        run, calls = modem(["stored"], send_out="error: couldn't send the SMS: 'GDBus.Error:org.freedesktop.libmbim.Error.Status.Failure: Couldn't send SMS part: Failure'")
+        ok, _, _, err = self.go(run)
+        self.assertFalse(ok)
+        self.assertEqual(calls["send"], 1)
+        self.assertTrue(err.startswith("MBIM Failure"))
+
     def test_api_forse_inviato_504(self):
         import auth
         key = auth.create_key("prova-timeout")

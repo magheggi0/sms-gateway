@@ -216,9 +216,10 @@ def mask_digits(text):
     return re.sub(r"\d{4,}", lambda m: "•" * len(m.group(0)), text)
 
 
-# Attesa massima di «mmcli --send» (SMS_SEND_TIMEOUT, secondi): i modem MBIM (es. Sierra EM7565) passando tra 4G e 3G
-# possono metterci piu' di 25 secondi; interrompere e ripetere l'invio faceva fallire SMS che stavano partendo
-SEND_TIMEOUT = int(os.environ.get("SMS_SEND_TIMEOUT", "60"))
+# Attesa massima di «mmcli --send» (SMS_SEND_TIMEOUT, secondi): i modem MBIM (es. Sierra EM7565) possono metterci piu'
+# di un minuto anche per rispondere che l'invio e' fallito (21/12/2026: «Status.Failure» dopo 90 s in 4G); interrompere
+# e ripetere l'invio faceva fallire SMS che stavano partendo
+SEND_TIMEOUT = int(os.environ.get("SMS_SEND_TIMEOUT", "120"))
 MAYBE_SENT = "MAYBE_SENT:"
 
 
@@ -262,6 +263,12 @@ def send_sms(number, text):
             if state == "sent":
                 print(f"[sms] invio confermato dallo stato del modem (tentativo {attempt})", flush=True)
                 return True, attempt, f"state: sent ({last_detail.strip()[:200]})", None
+            # Rifiuto del modem MBIM («Status.Failure»: tipicamente rete 4G che non accetta l'SMS, es. senza SMS su IMS):
+            # dopo un'attesa lunga, ripetere non serve; si risponde subito cosi' il gestionale passa all'altro gateway
+            if "libmbim.error.status.failure" in last_detail.lower().replace(" ", ""):
+                print("[sms] il modem ha rifiutato l'invio (MBIM Failure): invio non riuscito", flush=True)
+                return False, attempt, last_detail, ("MBIM Failure: il modem non e' riuscito a inviare (spesso in 4G senza SMS su IMS: "
+                                                     "provare il modem in 3G, MM_ALLOWED_MODES)")
             # Comando interrotto: l'SMS puo' essere ancora in uscita. Si aspetta un poco; se resta «sending» non si
             # ripete l'invio (arriverebbe due volte) e si risponde «forse inviato» (il gestionale non prova l'altro gateway)
             if "timeout" in last_detail.lower() or "timed out" in last_detail.lower():

@@ -8,6 +8,8 @@ log() { echo "[entrypoint] $*"; }
 #   MM_DEBUG=1          ModemManager in modalita' debug (permette mmcli --command='AT...')
 #   MM_WATCHDOG=0       spegne il controllo continuo del modem (predefinito: acceso)
 #   MM_WATCH_INTERVAL   secondi tra un controllo e l'altro (predefinito 15)
+#   MM_ALLOWED_MODES    modalita' di rete ammesse dopo ogni attivazione (es. "3g": gli SMS su 4G senza IMS falliscono)
+#   MM_PREFERRED_MODE   modalita' preferita, insieme a MM_ALLOWED_MODES (es. "3g" con "3g|4g")
 
 log "avvio dbus..."
 mkdir -p /run/dbus
@@ -189,6 +191,14 @@ enable_modem() {
             [ "$state" = "enabled" ] || log "WARNING: enable fallito (stato ${state}), verra' ritentato dall'app al primo utilizzo"
             ;;
     esac
+    # Modalita' di rete fissate (MM_ALLOWED_MODES): si perdono a ogni riavvio del modem, quindi si rimettono qui
+    if [ -n "${MM_ALLOWED_MODES:-}" ]; then
+        if mmcli -m "$modem" --set-allowed-modes="$MM_ALLOWED_MODES" ${MM_PREFERRED_MODE:+--set-preferred-mode="$MM_PREFERRED_MODE"} >/dev/null 2>&1; then
+            log "modalita' di rete: ${MM_ALLOWED_MODES}${MM_PREFERRED_MODE:+ (preferita ${MM_PREFERRED_MODE})}"
+        else
+            log "WARNING: modalita' di rete ${MM_ALLOWED_MODES} non accettata dal modem (vedi mmcli -m any: supported)"
+        fi
+    fi
     mmcli -m "$modem" --signal-setup=5 >/dev/null 2>&1 || true
     return 0
 }

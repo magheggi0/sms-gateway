@@ -45,7 +45,9 @@ docker run -d --name sms-gateway --restart unless-stopped \
 | `LAST_SENDER_DAYS`      | `60`        | Per quanti giorni si ricorda quale chiave ha scritto a un numero (per consegnarle le risposte) |
 | `INBOX_DEFAULT_KEYS`    | (vuoto)     | Nomi delle chiavi (separati da virgola) che ricevono anche le risposte dei numeri a cui non ha scritto nessuno (es. `gestionale`) |
 | `HISTORY_MAX`           | `20000`     | Righe massime di storico inviati e ricevuti (poi si cancellano le più vecchie; 0 = nessun limite) |
-| `SMS_SEND_TIMEOUT`      | `60`        | Secondi di attesa dell'invio sul modem (`mmcli --send`). Se scade si guarda lo stato dell'SMS: «sent» = inviato; ancora «sending» = risposta 504 con `maybe_sent` (non si ripete, per non mandarlo due volte); «stored» = un solo nuovo tentativo |
+| `MM_ALLOWED_MODES`      | —           | Modalità di rete ammesse, rimesse a ogni attivazione del modem (es. `3g`: con alcune SIM in 4G gli SMS falliscono con «MBIM Failure» se il modem non fa SMS su IMS) |
+| `MM_PREFERRED_MODE`     | —           | Modalità preferita insieme a `MM_ALLOWED_MODES` (es. `MM_ALLOWED_MODES=3g\|4g` e `MM_PREFERRED_MODE=3g`) |
+| `SMS_SEND_TIMEOUT`      | `120`       | Secondi di attesa dell'invio sul modem (`mmcli --send`). Un «MBIM Failure» non si ripete (risposta subito, il chiamante passa all'altro gateway). Se scade si guarda lo stato dell'SMS: «sent» = inviato; ancora «sending» = risposta 504 con `maybe_sent` (non si ripete, per non mandarlo due volte); «stored» = un solo nuovo tentativo |
 | `MM_WATCHDOG`           | `1`         | Controllo continuo del modem: se si riavvia, viene ricollegato, ModemManager si ferma o non vede il modem per circa un minuto, riconfigura le porte e riavvia ModemManager da solo (`0` = spento) |
 | `MM_WATCH_INTERVAL`     | `15`        | Secondi tra un controllo e l'altro                               |
 | `MM_DEBUG`              | `0`         | `1` = ModemManager in modalità debug: permette `mmcli -m any --command='AT…'` (log molto lungo, solo per diagnosi) |
