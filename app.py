@@ -216,6 +216,16 @@ def mask_digits(text):
     return re.sub(r"\d{4,}", lambda m: "•" * len(m.group(0)), text)
 
 
+# Attesa massima di «mmcli --send» (SMS_SEND_TIMEOUT, secondi): i modem MBIM (es. Sierra EM7565) passando tra 4G e 3G
+# possono metterci piu' di 25 secondi; interrompere e ripetere l'invio faceva fallire SMS che stavano partendo
+SEND_TIMEOUT = int(os.environ.get("SMS_SEND_TIMEOUT", "60"))
+MAYBE_SENT = "MAYBE_SENT:"
+
+
+def sms_state(sms_id):
+    return parse_sms_detail(run(["mmcli", "-s", str(sms_id)], timeout=10).stdout).get("state", "").strip("'\" ").lower()
+
+
 def send_sms(number, text):
     """Invia un SMS tramite il modem. Ritorna (successo, tentativi, dettaglio, errore)."""
     modem = get_modem_index()
@@ -243,10 +253,32 @@ def send_sms(number, text):
     purged = False
     try:
         for attempt in range(1, max_attempts + 1):
-            send = run(["mmcli", "-s", sms_id, "--send"], timeout=25)
+            send = run(["mmcli", "-s", sms_id, "--send"], timeout=SEND_TIMEOUT)
             last_detail = send.stdout + send.stderr
             if "successfully sent" in send.stdout.lower():
                 return True, attempt, last_detail, None
+            # Il modem puo' aver inviato anche se mmcli non lo dice (risposta persa o comando interrotto): si guarda lo stato
+            state = sms_state(sms_id)
+            if state == "sent":
+                print(f"[sms] invio confermato dallo stato del modem (tentativo {attempt})", flush=True)
+                return True, attempt, f"state: sent ({last_detail.strip()[:200]})", None
+            # Comando interrotto: l'SMS puo' essere ancora in uscita. Si aspetta un poco; se resta «sending» non si
+            # ripete l'invio (arriverebbe due volte) e si risponde «forse inviato» (il gestionale non prova l'altro gateway)
+            if "timeout" in last_detail.lower() or "timed out" in last_detail.lower():
+                for _ in range(4):
+                    if state not in ("sending", "unknown", ""):
+                        break
+                    time.sleep(5)
+                    state = sms_state(sms_id)
+                if state == "sent":
+                    print(f"[sms] invio confermato dal modem dopo l'attesa (tentativo {attempt})", flush=True)
+                    return True, attempt, "state: sent (dopo l'attesa)", None
+                if state != "stored":
+                    print(f"[sms] invio senza esito dal modem (stato {state or 'sconosciuto'}): non si ripete", flush=True)
+                    return False, attempt, last_detail, (f"{MAYBE_SENT} nessuna conferma dal modem dopo {SEND_TIMEOUT} s "
+                                                         f"(stato {state or 'sconosciuto'}): l'SMS potrebbe essere partito")
+                if attempt >= 2:
+                    return False, attempt, last_detail, f'timeout: il modem non ha inviato in {SEND_TIMEOUT} s per due volte'
             # Memoria del modem piena: si svuota (ricevuti salvati nel database) e si riprova subito
             if "memoryfull" in last_detail.lower().replace(" ", ""):
                 # Una sola pulizia per invio (al massimo 40 secondi): il gestionale aspetta la risposta
@@ -351,6 +383,9 @@ def api_send_sms():
 
     if success:
         return jsonify({"success": True, "detail": detail, "attempts": attempts}), 200
+    # Esito incerto (il modem potrebbe aver inviato): 504 e maybe_sent, chi chiama non riprova altrove (SMS doppio)
+    if error and error.startswith(MAYBE_SENT):
+        return jsonify({"success": False, "maybe_sent": True, "error": error[len(MAYBE_SENT):].strip(), "detail": detail}), 504
     return jsonify({"success": False, "error": error, "detail": detail}), 500
 
 
