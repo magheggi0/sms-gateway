@@ -209,7 +209,7 @@ if [ -n "$SIG" ]; then enable_modem & fi
 
 # --- controllo continuo: riavvio del modem, ricollegamento USB, ModemManager fermo ---
 watchdog() {
-    local interval=${MM_WATCH_INTERVAL:-15} fails=0 backoff=0 new reason absent=0
+    local interval=${MM_WATCH_INTERVAL:-15} fails=0 backoff=0 new reason absent=0 unseen=0
     [ -n "$SIG" ] || absent=1
     while sleep "$interval"; do
         if [ "$backoff" -gt 0 ]; then backoff=$((backoff - interval)); continue; fi
@@ -222,10 +222,17 @@ watchdog() {
         if [ "$absent" = "1" ]; then reason="modem comparso"
         elif [ "$new" != "$SIG" ]; then reason="modem riavviato o porte cambiate"
         elif [ -z "$(pids_of ModemManager)" ]; then reason="ModemManager fermo"
+        elif ! mmcli -L 2>/dev/null | grep -q '/Modem/'; then
+            # Dispositivo USB presente ma ModemManager non lo vede (es. avvio con il modem che non rispondeva):
+            # dopo circa un minuto si riavvia ModemManager, con attese crescenti se continua
+            unseen=$((unseen + 1))
+            [ "$unseen" -ge 4 ] && reason="modem presente ma non visto da ModemManager"
+        else unseen=0
         fi
         absent=0
-        if [ -z "$reason" ]; then fails=0; continue; fi
+        if [ -z "$reason" ]; then [ "$unseen" -eq 0 ] && fails=0; continue; fi
 
+        unseen=0
         log "${reason}: riconfiguro le porte e riavvio ModemManager"
         sleep 5                       # lascia finire l'enumerazione USB
         scan_modem 15 || { absent=1; continue; }
