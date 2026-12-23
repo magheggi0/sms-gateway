@@ -16,6 +16,12 @@ AUDIO_IFACE=${AUDIO_IFACE:-01}          # interfaccia USB della voce in modalita
 ALSADEV=${ALSADEV:-}                    # scheda audio del modem (vuoto = trovata da sola)
 WATCH_INTERVAL=${WATCH_INTERVAL:-15}
 JB_SIZE=${JB_SIZE:-200}                 # buffer di compensazione verso il modem in ms (0 = spento)
+# Toni DTMF di chi chiama (riconosciuti dall'audio): durata minima di un tono, pausa minima tra due toni uguali e
+# distanza minima dall'inizio del tono, in ms. Valori di chan_quectel 80/200/45: lo stesso tasto premuto di seguito
+# (es. 2 2 2) veniva perso se tra un tono e l'altro passavano meno di 200 ms
+DTMF_MIN_DURATION=${DTMF_MIN_DURATION:-50}
+DTMF_MIN_INTERVAL=${DTMF_MIN_INTERVAL:-60}
+DTMF_MIN_GAP=${DTMF_MIN_GAP:-30}
 # Chiamate d'allarme dal gestionale (AMI, solo Originate): attive solo con AMI_SECRET e AMI_PERMIT
 AMI_PORT=${AMI_PORT:-5038}
 AMI_USER=${AMI_USER:-allarme}
@@ -31,6 +37,9 @@ for v in YEASTAR_PORT SIP_PORT RTP_START RTP_END; do
     [[ "${!v}" =~ ^[0-9]{2,5}$ ]] || { log "ERRORE: $v non valido"; exit 1; }
 done
 [[ "$JB_SIZE" =~ ^[0-9]{1,4}$ ]] || { log "ERRORE: JB_SIZE non valido (millisecondi)"; exit 1; }
+for v in DTMF_MIN_DURATION DTMF_MIN_INTERVAL DTMF_MIN_GAP; do
+    [[ "${!v}" =~ ^[0-9]{1,4}$ ]] || { log "ERRORE: $v non valido (millisecondi)"; exit 1; }
+done
 [[ "$GSM_DID" =~ ^[+0-9A-Za-z_-]{1,32}$ ]] || { log "ERRORE: GSM_DID non valido"; exit 1; }
 AMI_ON=0
 if [ -n "$AMI_SECRET" ]; then
@@ -272,6 +281,9 @@ callwaiting = auto
 disable = no
 initstate = start
 dtmf = relax
+mindtmfduration = ${DTMF_MIN_DURATION}
+mindtmfinterval = ${DTMF_MIN_INTERVAL}
+mindtmfgap = ${DTMF_MIN_GAP}
 
 [gsm0]
 data = $1

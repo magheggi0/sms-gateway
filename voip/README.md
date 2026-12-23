@@ -83,6 +83,9 @@ La prima costruzione compila Asterisk: richiede diversi minuti.
 | `AUDIO_IFACE`    | `01`        | Interfaccia USB della voce in modalità `serial` (sul Quectel la porta NMEA/GPS) |
 | `ALSADEV`        | trovata     | Scheda audio del modem in modalità `uac`, es. `plughw:CARD=EG25GC,DEV=0` |
 | `JB_SIZE`        | `200`       | Buffer di compensazione dell'audio verso il modem, in ms (`0` = spento): senza, voce a singhiozzi |
+| `DTMF_MIN_DURATION` | `50`    | Durata minima di un tono DTMF di chi chiama, in ms (chan_quectel di serie 80) |
+| `DTMF_MIN_INTERVAL` | `60`    | Pausa minima tra due toni uguali di seguito, in ms (di serie 200: «2 2 2» perdeva dei tasti) |
+| `DTMF_MIN_GAP`   | `30`        | Distanza minima tra inizio e fine di un tono, in ms (di serie 45) |
 | `WATCH_INTERVAL` | `15`        | Secondi tra un controllo del modem e l'altro |
 
 ## Centralino (Yeastar serie P)
