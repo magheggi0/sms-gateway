@@ -31,11 +31,17 @@ RUN curl -fsSL "https://github.com/asterisk/asterisk/archive/refs/tags/${ASTERIS
 # li sostituiamo con un semplice AT, che risponde OK, cosi' l'inizializzazione prosegue.
 # Con il VoLTE la fine chiamata arriva solo come NO CARRIER: patches/no_carrier.inc la chiude.
 COPY patches/no_carrier.inc /usr/src/no_carrier.inc
+# Voce sulla porta seriale: letture dispari non piu' perse (patches/serial_align.inc al posto della read)
+COPY patches/serial_align.inc /usr/src/serial_align.inc
 RUN git clone -q "${CHAN_QUECTEL_REPO}" chan_quectel \
     && cd chan_quectel && git checkout -q "${CHAN_QUECTEL_COMMIT}" \
     && test "$(grep -c 'Receive NO CARRIER' at_response.c)" = 1 \
     && sed -i '/Receive NO CARRIER/r /usr/src/no_carrier.inc' at_response.c \
     && grep -q "NO CARRIER chiude le chiamate" at_response.c \
+    && test "$(grep -c 'res = read (CPVT_IS_MASTER(cpvt) ? pvt->audio_fd : cpvt->rd_pipe\[PIPE_READ\], cpvt->a_read_frame.data.ptr, FRAME_SIZE);' channel.c)" = 1 \
+    && sed -i -e '/res = read (CPVT_IS_MASTER(cpvt) ? pvt->audio_fd : cpvt->rd_pipe\[PIPE_READ\], cpvt->a_read_frame.data.ptr, FRAME_SIZE);/{r /usr/src/serial_align.inc' -e 'd}' channel.c \
+    && grep -q "si riparte allineati" channel.c \
+    && sed -i '0,/^#include "channel.h"/s//#include <termios.h>\n#include "channel.h"/' channel.c \
     && sed -i 's|"AT+CPMS=\\"SM\\",\\"SM\\",\\"SM\\"\\r"|"AT\\r"|; s|"AT+CNMI=2,1,0,2,0\\r"|"AT\\r"|' at_command.c \
     && ! grep -q 'AT+CPMS=\\"SM\|AT+CNMI=2,1,0,2,0' at_command.c \
     && ./bootstrap >/dev/null \

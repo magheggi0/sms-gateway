@@ -41,6 +41,12 @@ La voce passa sull'interfaccia 01 del modem (`AT+QPCMV=1,0`, lo manda
 `chan_quectel` a ogni chiamata). Quella porta di solito trasmette il GPS (NMEA): va zittita una volta,
 `AT+QGPSCFG="outport","none"` (resta salvato). Il gateway SMS la ignora già.
 
+**Allineamento della voce** (patch `patches/serial_align.inc`): la voce sulla porta seriale è PCM a 16 bit, ma una
+lettura può restituire un numero dispari di byte. Senza la patch il byte in più si perdeva e da lì in poi i campioni
+erano disallineati: voce a scatti e rumorosa, toni DTMF di chi chiama non riconosciuti (il menu del centralino aspetta
+la selezione), di solito dalla seconda chiamata in poi. Con la patch il byte avanzato si rimette davanti alla lettura
+successiva e a ogni chiamata la porta della voce si svuota.
+
 **Volume in ingresso**: con il firmware 30.200 la voce del chiamante arriva quasi muta; `AT+QRXGAIN=16384`
 (predefinito 8192) e `AT+CLVL=5` la portano a un livello normale.
 
